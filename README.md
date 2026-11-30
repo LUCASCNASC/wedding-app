@@ -1,6 +1,6 @@
 # Confirmação de presença do casamento
 
-Aplicação simples (Node.js + Express + PostgreSQL) para os convidados confirmarem presença.
+Aplicação de confirmação de presença com frontend em Vue 3, API Node.js + Express e PostgreSQL.
 
 - O noivo envia **um único link geral** para todos.
 - O convidado busca o próprio nome, vê o botão **Confirmar presença**, e confirma em um modal.
@@ -25,16 +25,27 @@ Exige sessão (cookie `wc_session`), exceto login. Usuários inativos não conse
 - `GET /api/relationships`
 - `GET|POST /api/guests`, `POST /api/guests/batch` (cadastro em lote, atômico), `GET|PUT|DELETE /api/guests/:id`
 
+## API pública
+
+- `GET /api/public/guests?q=...`: busca por nome ou nome social, com mínimo de 3 caracteres e até 20 resultados.
+- `GET /api/public/invites/:ref`: consulta um convite por referência assinada.
+- `POST /api/public/invites/:ref/confirm`: confirma a presença. A confirmação é idempotente.
+
+A busca e a confirmação têm limite de tentativas. A referência assinada substitui o ID nas respostas públicas.
+
 ## Estrutura
 
 ```
 server.js              sobe o servidor local
 api/index.js           entrada para a Vercel
-src/app.js             rotas, páginas públicas, modal de confirmação e /admin
+src/app.js             API pública, arquivos Vue e rotas dos convites
 src/api.js             API administrativa (/api): usuários, convidados e login
 src/auth.js            hash de senha (scrypt) e sessão assinada
 src/db.js              pool de conexão PostgreSQL e transações
-public/admin/          SPA do dashboard (index.html, app.js, styles.css)
+frontend/src/          interfaces Vue do convite e do painel
+frontend/index.html    entrada do frontend
+dist/                  frontend compilado pelo Vite (gerado, não versionado)
+vite.config.js         configuração do build do frontend
 scripts/create-user.js cria usuários administrativos
 scripts/mock-db.js     banco PGlite para testes locais (ver seção abaixo)
 db/schema.sql          schema do banco (local e Neon)
@@ -50,7 +61,7 @@ test/api.test.js       testes da API (node:test, banco PGlite em memória)
 1. Copie `.env.example` para `.env` e preencha:
    - `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` e, opcionalmente, `DB_PORT` (padrão: 5432): dados de conexão do banco.
    - Como alternativa, use `DATABASE_URL` sem definir variáveis `DB_*`. Se ambas estiverem definidas, `DB_*` tem prioridade e precisa estar completo.
-   - `SESSION_SECRET`: texto longo e aleatório, com pelo menos 32 caracteres. Sem ele (ou curto demais), o servidor não inicia.
+   - `SESSION_SECRET`: texto longo e aleatório, com pelo menos 32 caracteres. Ele é necessário para autenticação e convites.
    - `PGSSL=false` somente para banco local sem SSL.
 2. Instale as dependências: `npm.cmd install` (no PowerShell, use `npm.cmd` se `npm` estiver bloqueado).
 
@@ -84,7 +95,7 @@ Os dados do mock ficam só em memória e somem ao reiniciar. Para criar um usuá
 3. Crie o primeiro usuário admin:
 
 ```
-npm.cmd run create-user -- <nome> <username> <email> <senha-com-6-ou-mais-caracteres> [telefone]
+npm.cmd run create-user -- <nome> <username> <email> <senha-com-10-ou-mais-caracteres> [telefone]
 ```
 
 4. Cadastre as relações e os convidados pelo dashboard `/admin` (menu lateral: Usuários e Convidados).
@@ -97,16 +108,18 @@ npm.cmd run dev
 
 Acesse `http://localhost:3000`. O admin fica em `http://localhost:3000/admin`.
 
+O comando `dev` compila o frontend antes de iniciar o servidor. Após editar arquivos em `frontend/`, reinicie o comando para gerar o frontend novamente. Para produção, execute `npm.cmd run build` antes de `npm.cmd start`.
+
 ## Deploy (Vercel)
 
 - Configure as variáveis `DB_*` ou `DATABASE_URL` e `SESSION_SECRET` nas variáveis de ambiente do projeto. Para usar `DATABASE_URL`, não defina variáveis `DB_*`.
-- `vercel.json` redireciona as rotas para `api/index.js` e inclui `public/**` no bundle da função, para que a SPA `/admin` seja servida.
+- `vercel.json` executa `npm run build`, redireciona as rotas para `api/index.js` e inclui `dist/**` no bundle da função.
 
 ## Fluxo do link geral
 
 1. No painel `/admin`, copie o link geral mostrado no topo.
 2. Envie o mesmo link para todos.
-3. O convidado busca o próprio nome (mínimo de 2 letras) e confirma no modal.
+3. O convidado busca o próprio nome (mínimo de 3 caracteres) e confirma no modal.
 
 ## Limitações conhecidas
 

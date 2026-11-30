@@ -1,0 +1,31 @@
+{
+  "name": "wedding-confirmation",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Confirmação de presença de convidados do casamento",
+  "main": "api/index.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "npm run build && node --env-file=.env --watch server.js",
+    "build": "vite build",
+    "create-user": "node --env-file=.env scripts/create-user.js",
+    "mock-db": "node scripts/mock-db.js",
+    "mock-db:serve": "node scripts/mock-db.js --serve",
+    "test": "node --test --test-force-exit test/api.test.js"
+  },
+  "engines": {
+    "node": ">=20.6"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "pg": "^8.13.0",
+    "vue": "^3.5.0",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-socket": "^0.3.1",
+    "@vitejs/plugin-vue": "^5.2.0",
+    "vite": "^6.0.0"
+  }
+}
