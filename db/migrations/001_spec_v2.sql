@@ -1,6 +1,6 @@
 -- Migra um banco criado com o schema anterior (password_hash, guests.relationship como texto,
 -- guests.confirmed_at) para o schema de informations.md.
--- Execute uma vez, em um banco que já tenha o schema anterior. Depois rode db/seed/relationship.sql.
+-- Execute uma vez, em um banco que já tenha o schema anterior. Esta migração cria as relações UUID.
 -- ATENÇÃO: confirmed_at é removida. Quem já confirmou continua com confirmed_presence = true.
 
 BEGIN;

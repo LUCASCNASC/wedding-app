@@ -18,7 +18,7 @@ const toastError = ref(false);
 const drawerOpen = ref(false);
 const menuButton = ref(null);
 const closeMenuButton = ref(null);
-const dashboard = ref({ users: 0, guests: 0, confirmed: 0 });
+const dashboard = ref({ users: 0, guests: 0, confirmed: 0, declined: 0, pending: 0 });
 const users = ref({ items: [], page: 1, totalPages: 1 });
 const relationships = ref([]);
 const guests = ref([]);
@@ -36,12 +36,22 @@ const batchDirty = ref(false);
 const guestDirty = ref(false);
 const hasChanges = computed(() => userDirty.value || batchDirty.value || guestDirty.value);
 const isUserEdit = computed(() => route.name === 'user-edit');
-const shareUrl = `${location.origin}/`;
+const inviteLink = ref(null);
+const inviteError = ref('');
+const inviteLoading = ref(false);
 let toastTimer;
 let requestId = 0;
+let inviteRequestId = 0;
 
 const blankUser = () => ({ nome: '', username: '', email: '', phone: '', password: '', confirmPassword: '', currentPassword: '', is_active: true });
 const blankGuest = () => ({ name: '', social_name: '', relationship: '', phone: '' });
+
+function presenceStatus(guest) {
+  if (!guest.presence_responded) return { label: 'Pendente', className: 'pending' };
+  return guest.confirmed_presence
+    ? { label: 'Confirmado', className: 'confirmed' }
+    : { label: 'Não confirmado', className: 'declined' };
+}
 
 function toast(message, error = false) {
   toastMessage.value = message;
@@ -110,7 +120,9 @@ async function loadPage() {
       dashboard.value = {
         users: userData.total,
         guests: guestData.items.length,
-        confirmed: guestData.items.filter((guest) => guest.confirmed_presence).length,
+        confirmed: guestData.items.filter((guest) => guest.presence_responded && guest.confirmed_presence).length,
+        declined: guestData.items.filter((guest) => guest.presence_responded && !guest.confirmed_presence).length,
+        pending: guestData.items.filter((guest) => !guest.presence_responded).length,
       };
     } else if (route.name === 'users') {
       const data = await api(`/users?page=${encodeURIComponent(route.query.page || 1)}`);
@@ -293,6 +305,7 @@ function openGuest(item, mode) {
     phone: item.phone || '',
     relationship: item.relationship_id || '',
     confirmed_presence: item.confirmed_presence,
+    presence_responded: item.presence_responded,
   };
 }
 
@@ -334,9 +347,32 @@ async function deleteGuest(item) {
   }
 }
 
+async function openInvite(item) {
+  const request = ++inviteRequestId;
+  inviteLink.value = { name: item.name, url: '' };
+  inviteError.value = '';
+  inviteLoading.value = true;
+  try {
+    const data = await api(`/guests/${encodeURIComponent(item.id)}/invite`);
+    if (request === inviteRequestId && inviteLink.value) {
+      inviteLink.value.url = new URL(data.path, location.origin).href;
+    }
+  } catch (err) {
+    if (request !== inviteRequestId || !inviteLink.value) return;
+    if (err.status === 401) {
+      inviteLink.value = null;
+      handleError(err);
+    } else {
+      inviteError.value = err.message;
+    }
+  } finally {
+    if (request === inviteRequestId) inviteLoading.value = false;
+  }
+}
+
 async function copyLink() {
   try {
-    await navigator.clipboard.writeText(shareUrl);
+    await navigator.clipboard.writeText(inviteLink.value.url);
     toast('Link copiado.');
   } catch (err) {
     toast('Não foi possível copiar. Selecione e copie o link exibido.', true);
@@ -433,11 +469,13 @@ onBeforeUnmount(() => {
           <div class="stat-grid">
             <RouterLink class="stat-card" to="/convidados"><span class="stat-icon">♧</span><span class="stat-label">CONVIDADOS</span><strong>{{ dashboard.guests }}</strong><small>pessoas na sua lista <span>↗</span></small></RouterLink>
             <RouterLink class="stat-card" to="/convidados"><span class="stat-icon sage">✓</span><span class="stat-label">PRESENÇAS CONFIRMADAS</span><strong>{{ dashboard.confirmed }}</strong><small>prontas para celebrar <span>↗</span></small></RouterLink>
+            <RouterLink class="stat-card" to="/convidados"><span class="stat-icon">×</span><span class="stat-label">NÃO CONFIRMADOS</span><strong>{{ dashboard.declined }}</strong><small>respostas negativas <span>↗</span></small></RouterLink>
+            <RouterLink class="stat-card" to="/convidados"><span class="stat-icon">…</span><span class="stat-label">PENDENTES</span><strong>{{ dashboard.pending }}</strong><small>aguardando resposta <span>↗</span></small></RouterLink>
             <RouterLink class="stat-card" to="/usuarios"><span class="stat-icon peach">◉</span><span class="stat-label">USUÁRIOS</span><strong>{{ dashboard.users }}</strong><small>pessoas na organização <span>↗</span></small></RouterLink>
           </div>
           <section class="share-card">
-            <div class="share-icon">↗</div><div class="share-copy"><p class="eyebrow">COMPARTILHE ESSE MOMENTO</p><h2>Seu convite, mais perto de todos.</h2><p class="subtle">Envie o link para que seus convidados encontrem o nome e confirmem presença.</p>
-              <div class="copy-row"><input :value="shareUrl" aria-label="Link do convite" readonly><button class="button primary" type="button" @click="copyLink">Copiar link</button></div>
+            <div class="share-icon">↗</div><div class="share-copy"><p class="eyebrow">COMPARTILHE ESSE MOMENTO</p><h2>Um convite para cada pessoa.</h2><p class="subtle">Na lista de convidados, abra o link individual e envie-o à pessoa correspondente.</p>
+              <RouterLink class="button primary invite-list-link" to="/convidados">Ver convidados</RouterLink>
             </div><span class="share-flower" aria-hidden="true">✺</span>
           </section>
           <div class="dashboard-end"><span>✦</span><p>CADA CONFIRMAÇÃO É MAIS UM MOTIVO PARA SORRIR</p><span>✦</span></div>
@@ -473,25 +511,36 @@ onBeforeUnmount(() => {
 
         <template v-else-if="route.name === 'guests'">
           <div class="page-heading compact"><div><p class="eyebrow">AS PESSOAS DO SEU GRANDE DIA</p><h1>Convidados<em>.</em></h1><p class="subtle">Organize sua lista e acompanhe cada presença.</p></div><span class="count-pill">{{ guests.length }} convidados</span></div>
-          <section class="panel"><div class="panel-head"><div><h2>Adicionar convidados</h2><p class="subtle">Adicione até 200 pessoas e salve todas de uma vez.</p></div><span class="section-mark">✦</span></div>
+          <section class="panel"><div class="panel-head"><div><h2>Adicionar convidado</h2><p class="subtle">Preencha os dados do convidado e salve.</p></div><span class="section-mark">✦</span></div>
             <p v-if="formAlert" class="alert error" role="alert">{{ formAlert }}</p>
             <div v-for="(row, index) in guestRows" :key="index" class="batch-row" @input="batchDirty = true" @change="batchDirty = true">
               <div class="field"><label :for="`guest-name-${index}`">Nome *</label><input :id="`guest-name-${index}`" v-model="row.name" placeholder="Nome do convidado"><small v-if="guestErrors[index]?.name" class="field-error">{{ guestErrors[index].name }}</small></div>
               <div class="field"><label :for="`guest-social-${index}`">Nome social</label><input :id="`guest-social-${index}`" v-model="row.social_name" placeholder="Opcional"></div>
               <div class="field"><label :for="`guest-relation-${index}`">Relação *</label><select :id="`guest-relation-${index}`" v-model="row.relationship"><option value="">Selecione</option><option v-for="relation in relationships" :key="relation.id" :value="relation.id">{{ relation.name }}</option></select><small v-if="guestErrors[index]?.relationship" class="field-error">{{ guestErrors[index].relationship }}</small></div>
               <div class="field"><label :for="`guest-phone-${index}`">Telefone</label><input :id="`guest-phone-${index}`" v-model="row.phone" type="tel" placeholder="Opcional"></div>
-              <button class="remove-row" type="button" :disabled="guestRows.length === 1" :aria-label="`Remover convidado ${index + 1}`" @click="guestRows.splice(index, 1); batchDirty = true">×</button>
             </div>
-            <div class="batch-actions"><button class="button outline" type="button" :disabled="guestRows.length >= 200" @click="guestRows.push(blankGuest()); batchDirty = true">+ Adicionar pessoa</button><button class="button primary" type="button" :disabled="saving" @click="saveBatch">Salvar convidados ↗</button></div>
+            <div class="batch-actions"><button class="button primary" type="button" :disabled="saving" @click="saveBatch">Adicionar convidado ↗</button></div>
           </section>
-          <section class="panel"><div class="panel-head"><div><h2>Lista de convidados</h2><p class="subtle">A confirmação é feita pelo convite público.</p></div></div>
-            <div v-if="guests.length" class="table-wrap"><table><thead><tr><th>Nome</th><th>Nome social</th><th>Relação</th><th>Telefone</th><th>Presença</th><th>Ações</th></tr></thead><tbody><tr v-for="item in guests" :key="item.id"><td><strong>{{ item.name }}</strong></td><td>{{ item.social_name || '—' }}</td><td>{{ item.relationship_name || '—' }}</td><td>{{ item.phone || '—' }}</td><td><span class="badge" :class="item.confirmed_presence ? 'confirmed' : 'pending'">{{ item.confirmed_presence ? 'Confirmado' : 'Pendente' }}</span></td><td><div class="table-actions"><button type="button" @click="openGuest(item, 'view')">Ver</button><button type="button" @click="openGuest(item, 'edit')">Editar</button><button type="button" @click="deleteGuest(item)">Excluir</button></div></td></tr></tbody></table></div>
+          <section class="panel"><div class="panel-head"><div><h2>Lista de convidados</h2><p class="subtle">Cada convidado tem um link individual de confirmação.</p></div></div>
+            <div v-if="guests.length" class="table-wrap"><table><thead><tr><th>Nome</th><th>Nome social</th><th>Relação</th><th>Telefone</th><th>Presença</th><th>Ações</th></tr></thead><tbody><tr v-for="item in guests" :key="item.id"><td><strong>{{ item.name }}</strong></td><td>{{ item.social_name || '—' }}</td><td>{{ item.relationship_name || '—' }}</td><td>{{ item.phone || '—' }}</td><td><span class="badge" :class="presenceStatus(item).className">{{ presenceStatus(item).label }}</span></td><td><div class="table-actions"><button type="button" :aria-label="`Link de ${item.name}`" @click="openInvite(item)">Link</button><button type="button" @click="openGuest(item, 'view')">Ver</button><button type="button" @click="openGuest(item, 'edit')">Editar</button><button type="button" @click="deleteGuest(item)">Excluir</button></div></td></tr></tbody></table></div>
             <p v-else class="empty-state">Nenhum convidado cadastrado ainda.</p>
           </section>
         </template>
       </main>
     </div>
 
+    <ModalDialog v-if="inviteLink" aria-labelledby="invite-link-title" @dismiss="inviteLink = null">
+      <p class="eyebrow">CONVITE INDIVIDUAL</p>
+      <h2 id="invite-link-title">Link de {{ inviteLink.name }}</h2>
+      <p class="subtle">Envie este link apenas para esta pessoa. Quem tiver o link poderá ver e confirmar o convite.</p>
+      <p v-if="inviteLoading" class="subtle" role="status">Carregando...</p>
+      <p v-if="inviteError" class="alert error" role="alert">{{ inviteError }}</p>
+      <div v-if="inviteLink.url" class="field invite-link-field">
+        <label for="invite-link">Link do convite</label>
+        <input id="invite-link" :value="inviteLink.url" readonly @focus="$event.target.select()">
+      </div>
+      <div class="modal-actions"><button class="button quiet" type="button" @click="inviteLink = null">Fechar</button><button v-if="inviteLink.url" class="button primary" type="button" @click="copyLink">Copiar link</button></div>
+    </ModalDialog>
     <ModalDialog v-if="guestForm" class="guest-modal" aria-labelledby="guest-modal-title" @dismiss="closeGuest">
       <form @submit.prevent="saveGuest" @input="guestDirty = true" @change="guestDirty = true">
         <p class="eyebrow">LISTA DE CONVIDADOS</p><h2 id="guest-modal-title">{{ guestMode === 'view' ? 'Dados do convidado' : 'Editar convidado' }}</h2>
@@ -501,7 +550,7 @@ onBeforeUnmount(() => {
           <div class="field"><label for="edit-social">Nome social</label><input id="edit-social" v-model="guestForm.social_name" :disabled="guestMode === 'view'"></div>
           <div class="field"><label for="edit-relation">Relação *</label><select id="edit-relation" v-model="guestForm.relationship" :disabled="guestMode === 'view'" required><option value="">Selecione</option><option v-for="relation in relationships" :key="relation.id" :value="relation.id">{{ relation.name }}</option></select><small v-if="guestErrors.relationship" class="field-error">{{ guestErrors.relationship }}</small></div>
           <div class="field"><label for="edit-phone">Telefone</label><input id="edit-phone" v-model="guestForm.phone" type="tel" :disabled="guestMode === 'view'"></div>
-          <div class="field"><label for="edit-presence">Presença</label><input id="edit-presence" :value="guestForm.confirmed_presence ? 'Confirmado' : 'Pendente'" disabled></div>
+          <div class="field"><label for="edit-presence">Presença</label><input id="edit-presence" :value="presenceStatus(guestForm).label" disabled></div>
         </div>
         <div class="modal-actions"><button class="button quiet" type="button" @click="closeGuest">{{ guestMode === 'view' ? 'Fechar' : 'Cancelar' }}</button><button v-if="guestMode !== 'view'" class="button primary" type="submit" :disabled="saving">Salvar alterações</button></div>
       </form>

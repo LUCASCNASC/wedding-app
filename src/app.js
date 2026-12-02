@@ -2,7 +2,7 @@ const path = require('path');
 const express = require('express');
 const { query } = require('./db');
 const api = require('./api');
-const { getSessionSecret, createGuestRef, parseGuestRef } = require('./auth');
+const { getSessionSecret, parseGuestRef, isRecordId } = require('./auth');
 const { isBlocked, registerHit } = require('./rate-limit');
 
 const app = express();
@@ -29,10 +29,6 @@ app.use((req, res, next) => {
 });
 
 const FRONTEND_DIR = path.join(__dirname, '..', 'dist');
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SEARCH_LIMIT = 20;
-const MIN_SEARCH_LENGTH = 3;
-const SEARCH_RATE = { max: 60, windowMinutes: 10 };
 const CONFIRM_RATE = { max: 20, windowMinutes: 10 };
 
 function sendNotFound(res) {
@@ -43,10 +39,6 @@ function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
-}
-
-function escapeLike(text) {
-  return text.replace(/[\\%_]/g, '\\$&');
 }
 
 function page(title, body) {
@@ -82,60 +74,50 @@ ${body}
 }
 
 async function getGuest(id) {
-  if (!UUID_RE.test(id)) return null;
+  if (!isRecordId(id)) return null;
   const { rows } = await query(
-    `SELECT id, name, confirmed_presence
+    `SELECT id, name, confirmed_presence, presence_responded
      FROM guests
-     WHERE id = $1 AND deleted_at IS NULL`,
-    [id],
+     WHERE id::text = $1 AND deleted_at IS NULL`,
+    [String(id).toLowerCase()],
   );
   return rows[0] ?? null;
 }
 
-async function searchGuests(q) {
+function publicGuest(guest, ref) {
+  return {
+    name: guest.name,
+    confirmed_presence: guest.confirmed_presence,
+    presence_responded: guest.presence_responded,
+    ref,
+  };
+}
+
+async function recordGuestResponse(guestId, confirmed) {
   const { rows } = await query(
-    `SELECT id, name, social_name, confirmed_presence
-     FROM guests
-     WHERE deleted_at IS NULL
-       AND (name ILIKE $1 OR social_name ILIKE $1)
-     ORDER BY name
-     LIMIT $2`,
-    [`%${escapeLike(q)}%`, SEARCH_LIMIT],
+    `UPDATE guests SET confirmed_presence = $2, presence_responded = true, updated_at = now()
+     WHERE id::text = $1 AND deleted_at IS NULL AND presence_responded = false
+     RETURNING name, confirmed_presence, presence_responded`,
+    [String(guestId).toLowerCase(), confirmed],
   );
-  return rows;
+  return rows[0] ?? await getGuest(guestId);
 }
 
 const publicApi = express.Router();
 
-publicApi.get('/guests', async (req, res) => {
-  const q = String(req.query.q ?? '').trim();
-  if (q.length < MIN_SEARCH_LENGTH) {
-    return res.status(400).json({ error: `Digite pelo menos ${MIN_SEARCH_LENGTH} letras.` });
-  }
-  const searchKey = `public-search:${req.ip}`;
-  if (await isBlocked(searchKey, SEARCH_RATE.max, SEARCH_RATE.windowMinutes)) {
-    return res.status(429).json({ error: 'Muitas buscas em pouco tempo. Aguarde alguns minutos e tente novamente.' });
-  }
-  await registerHit(searchKey, SEARCH_RATE.windowMinutes);
-  const secret = getSessionSecret();
-  const guests = await searchGuests(q);
-  res.json({
-    items: guests.map((guest) => ({
-      name: guest.name,
-      confirmed_presence: guest.confirmed_presence,
-      ref: createGuestRef(guest.id, secret),
-    })),
-    limited: guests.length === SEARCH_LIMIT,
-  });
+publicApi.use((req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
 });
 
 publicApi.get('/invites/:ref', async (req, res) => {
   const guest = await getGuest(parseGuestRef(req.params.ref, getSessionSecret()) ?? '');
   if (!guest) return res.status(404).json({ error: 'Convite não encontrado.' });
-  res.json({ name: guest.name, confirmed_presence: guest.confirmed_presence, ref: req.params.ref });
+  res.json(publicGuest(guest, req.params.ref));
 });
 
-publicApi.post('/invites/:ref/confirm', async (req, res) => {
+async function respondToInvite(req, res, confirmed) {
   const guestId = parseGuestRef(req.params.ref, getSessionSecret());
   if (!guestId) return res.status(404).json({ error: 'Convite não encontrado.' });
   const confirmKey = `public-confirm:${req.ip}`;
@@ -143,15 +125,22 @@ publicApi.post('/invites/:ref/confirm', async (req, res) => {
     return res.status(429).json({ error: 'Muitas tentativas em pouco tempo. Aguarde alguns minutos.' });
   }
   await registerHit(confirmKey, CONFIRM_RATE.windowMinutes);
-  const { rows } = await query(
-    `UPDATE guests SET confirmed_presence = true, updated_at = now()
-     WHERE id = $1 AND deleted_at IS NULL AND confirmed_presence = false
-     RETURNING name, confirmed_presence`,
-    [guestId],
-  );
-  const guest = rows[0] ?? await getGuest(guestId);
+  const guest = await recordGuestResponse(guestId, confirmed);
   if (!guest) return res.status(404).json({ error: 'Convite não encontrado.' });
-  res.json({ name: guest.name, confirmed_presence: guest.confirmed_presence, ref: req.params.ref });
+  if (guest.confirmed_presence !== confirmed) {
+    return res.status(409).json({
+      error: 'Este convite já recebeu uma resposta e não pode ser alterado.',
+      guest: publicGuest(guest, req.params.ref),
+    });
+  }
+  res.json(publicGuest(guest, req.params.ref));
+}
+
+publicApi.post('/invites/:ref/confirm', (req, res) => respondToInvite(req, res, true));
+publicApi.post('/invites/:ref/decline', (req, res) => respondToInvite(req, res, false));
+
+publicApi.use((req, res) => {
+  res.status(404).json({ error: 'Rota não encontrada.' });
 });
 
 publicApi.use((err, req, res, next) => {
@@ -170,6 +159,8 @@ function sendFrontend(res) {
 app.get(['/', '/admin', '/admin/'], (req, res) => sendFrontend(res));
 
 app.get('/convite/:ref', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
   const guest = await getGuest(parseGuestRef(req.params.ref, getSessionSecret()) ?? '');
   if (!guest) return sendNotFound(res);
   sendFrontend(res);
@@ -185,15 +176,13 @@ app.post('/convite/confirmar', async (req, res) => {
   }
   await registerHit(confirmKey, CONFIRM_RATE.windowMinutes);
 
-  await query(
-    `UPDATE guests
-     SET confirmed_presence = true, updated_at = now()
-     WHERE id = $1 AND deleted_at IS NULL AND confirmed_presence = false`,
-    [guestId],
-  );
+  const guest = await recordGuestResponse(guestId, true);
+  if (!guest) return sendNotFound(res);
+  if (!guest.confirmed_presence) {
+    return res.status(409).send(page('Resposta já registrada', '<p>Este convite já recebeu uma resposta e não pode ser alterado.</p>'));
+  }
 
-  const q = String(req.body?.q ?? '').trim();
-  res.redirect(q.length >= MIN_SEARCH_LENGTH ? `/?q=${encodeURIComponent(q)}` : `/convite/${encodeURIComponent(req.body.ref)}`);
+  res.redirect(`/convite/${encodeURIComponent(req.body.ref)}`);
 });
 
 app.use((err, req, res, next) => {

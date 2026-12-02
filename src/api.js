@@ -7,7 +7,9 @@ const {
   getSessionSecret,
   createSessionToken,
   parseSessionToken,
+  createGuestRef,
   SESSION_TTL_MS,
+  isRecordId,
 } = require('./auth');
 const { isBlocked, registerHit, clearHits } = require('./rate-limit');
 
@@ -58,11 +60,11 @@ function sessionCookie(req, value, maxAgeSeconds) {
 
 async function currentUser(req) {
   const session = parseSessionToken(readCookie(req, SESSION_COOKIE), getSessionSecret());
-  if (!session || !isUuid(session.userId)) return null;
+  if (!session || !isRecordId(session.userId)) return null;
   const { rows } = await query(
     `SELECT id, nome, username FROM users
-     WHERE id = $1 AND deleted_at IS NULL AND is_active = true AND session_version = $2`,
-    [session.userId, session.sessionVersion],
+     WHERE id::text = $1 AND deleted_at IS NULL AND is_active = true AND session_version = $2`,
+    [session.userId.toLowerCase(), session.sessionVersion],
   );
   return rows[0] ?? null;
 }
@@ -121,10 +123,10 @@ router.post('/auth/login', async (req, res) => {
 // Sair invalida o token atual (e os de outros dispositivos do mesmo usuário), não só o cookie deste navegador.
 router.post('/auth/logout', async (req, res) => {
   const session = parseSessionToken(readCookie(req, SESSION_COOKIE), getSessionSecret());
-  if (session && isUuid(session.userId)) {
+  if (session && isRecordId(session.userId)) {
     await query(
-      `UPDATE users SET session_version = session_version + 1 WHERE id = $1 AND session_version = $2`,
-      [session.userId, session.sessionVersion],
+      `UPDATE users SET session_version = session_version + 1 WHERE id::text = $1 AND session_version = $2`,
+      [session.userId.toLowerCase(), session.sessionVersion],
     );
   }
   res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
@@ -174,10 +176,10 @@ function parseUserInput(body, { requirePassword }) {
 }
 
 async function findUser(id) {
-  if (!isUuid(id)) return null;
+  if (!isRecordId(id)) return null;
   const { rows } = await query(
-    `SELECT ${USER_COLUMNS} FROM users WHERE id = $1 AND deleted_at IS NULL`,
-    [id],
+    `SELECT ${USER_COLUMNS} FROM users WHERE id::text = $1 AND deleted_at IS NULL`,
+    [String(id).toLowerCase()],
   );
   return rows[0] ?? null;
 }
@@ -271,22 +273,30 @@ router.get('/relationships', async (req, res) => {
 const GUEST_SELECT = `
   SELECT g.id, g.name, g.social_name, g.phone,
          g.relationship AS relationship_id, r.name AS relationship_name,
-         g.confirmed_presence
+         g.confirmed_presence, g.presence_responded
   FROM guests g
   LEFT JOIN relationship r ON r.id = g.relationship AND r.deleted_at IS NULL
   WHERE g.deleted_at IS NULL`;
 
 function parseGuestInput(body) {
+  const relationship = clean(body?.relationship);
   const value = {
     name: clean(body?.name),
     social_name: clean(body?.social_name),
     phone: clean(body?.phone),
-    relationship: clean(body?.relationship)?.toLowerCase() ?? null,
+    relationship: relationship?.toLowerCase() ?? null,
   };
   const fields = {};
   if (!value.name) fields.name = 'Nome é obrigatório.';
   if (!value.relationship) fields.relationship = 'Relação é obrigatória.';
-  else if (!isUuid(value.relationship)) fields.relationship = 'Relação inválida.';
+  else if (!isUuid(value.relationship)) {
+    const number = Number(value.relationship);
+    if (!/^-?\d+$/.test(value.relationship) || !Number.isInteger(number) || number < -2147483648 || number > 2147483647) {
+      fields.relationship = 'Relação inválida.';
+    } else {
+      value.relationship = String(number);
+    }
+  }
   return { value, fields };
 }
 
@@ -294,7 +304,7 @@ async function missingRelationships(ids) {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return [];
   const { rows } = await query(
-    `SELECT id FROM relationship WHERE deleted_at IS NULL AND id = ANY($1::uuid[])`,
+    `SELECT id::text AS id FROM relationship WHERE deleted_at IS NULL AND id::text = ANY($1::text[])`,
     [unique],
   );
   const found = new Set(rows.map((row) => row.id));
@@ -304,8 +314,8 @@ async function missingRelationships(ids) {
 const RELATIONSHIP_NOT_FOUND = 'Relação não encontrada.';
 
 async function findGuest(id) {
-  if (!isUuid(id)) return null;
-  const { rows } = await query(`${GUEST_SELECT} AND g.id = $1`, [id]);
+  if (!isRecordId(id)) return null;
+  const { rows } = await query(`${GUEST_SELECT} AND g.id::text = $1`, [String(id).toLowerCase()]);
   return rows[0] ?? null;
 }
 
@@ -316,6 +326,13 @@ router.get('/guests', async (req, res) => {
 
 router.get('/guests/:id', async (req, res) => {
   res.json(requireFound(await findGuest(req.params.id), 'Convidado'));
+});
+
+router.get('/guests/:id/invite', async (req, res) => {
+  const guest = requireFound(await findGuest(req.params.id), 'Convidado');
+  const ref = createGuestRef(guest.id, getSessionSecret());
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ path: `/convite/${encodeURIComponent(ref)}` });
 });
 
 router.post('/guests', async (req, res) => {
@@ -372,11 +389,11 @@ router.post('/guests/batch', async (req, res) => {
     return inserted;
   });
 
-  const { rows } = await query(`${GUEST_SELECT} AND g.id = ANY($1::uuid[]) ORDER BY g.name, g.id`, [ids]);
+  const { rows } = await query(`${GUEST_SELECT} AND g.id::text = ANY($1::text[]) ORDER BY g.name, g.id`, [ids.map(String)]);
   res.status(201).json({ items: rows });
 });
 
-// Presença não é editável aqui: ela só muda pela confirmação do próprio convidado.
+// Presença não é editável aqui: ela só muda pela resposta do convidado.
 router.put('/guests/:id', async (req, res) => {
   const current = requireFound(await findGuest(req.params.id), 'Convidado');
   const { value, fields } = parseGuestInput(req.body);

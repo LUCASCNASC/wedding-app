@@ -3,6 +3,12 @@ const crypto = require('crypto');
 const KEY_LENGTH = 64;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const MIN_SECRET_LENGTH = 32;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isRecordId(value) {
+  const id = String(value);
+  return UUID_RE.test(id) || (/^[1-9]\d*$/.test(id) && Number(id) <= 2147483647);
+}
 
 // Hash usado quando o usuário não existe, para o login levar o mesmo tempo nos dois casos.
 let DUMMY_HASH = null;
@@ -66,9 +72,9 @@ function parseSessionToken(token, secret, now = Date.now()) {
   return { userId, sessionVersion: Number(sessionVersion) };
 }
 
-// Referência opaca de convidado para as páginas públicas: não expõe o id real e não pode ser forjada.
+// Referência assinada: a codificação do ID é reversível, mas a assinatura impede sua alteração.
 function createGuestRef(guestId, secret) {
-  const encoded = Buffer.from(guestId).toString('base64url');
+  const encoded = Buffer.from(String(guestId)).toString('base64url');
   return `${encoded}.${sign(`guest-ref:${guestId}`, secret)}`;
 }
 
@@ -90,4 +96,5 @@ module.exports = {
   createGuestRef,
   parseGuestRef,
   SESSION_TTL_MS,
+  isRecordId,
 };
