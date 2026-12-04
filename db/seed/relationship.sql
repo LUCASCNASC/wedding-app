@@ -8,7 +8,8 @@ INSERT INTO relationship (id, name) VALUES
   (4, 'Faculdade'),
   (5, 'Vizinhos'),
   (6, 'Padrinhos e madrinhas'),
-  (7, 'Outros')
+  (7, 'Outros'),
+  (8, 'Noivos')
 ON CONFLICT (id) DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('relationship', 'id'),

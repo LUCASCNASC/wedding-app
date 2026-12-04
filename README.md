@@ -58,6 +58,7 @@ db/seed/relationship.sql  relações iniciais
 db/migrations/001_spec_v2.sql  migração do modelo antigo para o novo
 db/migrations/003_guest_presence_response.sql  adiciona o registro de resposta ao convite
 db/migrations/004_empty_database_integer_ids.sql  converte um banco UUID vazio para IDs inteiros
+db/migrations/005_relationship_noivos.sql  adiciona a relação Noivos em bancos com IDs inteiros
 db/local/setup_local.sql  setup manual do banco local (banco, tabelas e relações)
 db/local/create_database.sql  cria o banco e o usuário da aplicação (usado pelo setup)
 test/api.test.js       testes da API (node:test, banco PGlite em memória)

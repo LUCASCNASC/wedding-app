@@ -127,7 +127,7 @@ before(async () => {
         sql = sql.replace('relationship       integer REFERENCES', 'relationship       uuid REFERENCES');
       }
     } else if (!INTEGER_RELATIONSHIPS) {
-      sql = sql.replace(/\(([1-7]),/g, "('c0000000-0000-4000-8000-00000000000$1',");
+      sql = sql.replace(/\(([1-8]),/g, "('c0000000-0000-4000-8000-00000000000$1',");
       sql = sql.replace(/SELECT setval\([\s\S]*?nextval\(pg_get_serial_sequence\('relationship', 'id'\)\)\)\);/, '');
     }
     await db.exec(sql);
@@ -506,7 +506,23 @@ test('migração numérica recusa dados existentes e converte somente banco vazi
     const relation = await migrationDb.query("INSERT INTO relationship (name) VALUES ('Nova') RETURNING id");
     assert.equal(user.rows[0].id, 1);
     assert.deepEqual(guest.rows[0], { id: 1, relationship: 1 });
-    assert.ok(relation.rows[0].id > 7);
+    assert.ok(relation.rows[0].id > 8);
+  } finally {
+    await migrationDb.close();
+  }
+});
+
+test('migração adiciona Noivos e preserva a sequência de relações', async () => {
+  const migrationDb = await PGlite.create();
+  try {
+    await migrationDb.exec('CREATE TABLE relationship (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL)');
+    await migrationDb.exec("INSERT INTO relationship (id, name) OVERRIDING SYSTEM VALUE VALUES (7, 'Outros')");
+    const sql = fs.readFileSync(path.join(ROOT, 'db', 'migrations', '005_relationship_noivos.sql'), 'utf8');
+    await migrationDb.exec(sql);
+    const added = await migrationDb.query("SELECT id, name FROM relationship WHERE name = 'Noivos'");
+    assert.deepEqual(added.rows, [{ id: 8, name: 'Noivos' }]);
+    const next = await migrationDb.query("INSERT INTO relationship (name) VALUES ('Outra relação') RETURNING id");
+    assert.equal(next.rows[0].id, 9);
   } finally {
     await migrationDb.close();
   }
