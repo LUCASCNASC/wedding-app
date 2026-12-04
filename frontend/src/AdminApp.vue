@@ -3,6 +3,7 @@ import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { api } from './api';
 import ModalDialog from './ModalDialog.vue';
+import PasswordInput from './PasswordInput.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -354,6 +355,22 @@ async function deleteGuest(item) {
   }
 }
 
+async function setPresence(item, confirmed) {
+  const action = confirmed ? 'confirmar a presença de' : 'marcar como não confirmado:';
+  if (!await ask(confirmed ? 'Confirmar presença?' : 'Não confirmar?', `Deseja ${action} "${item.name}"? A resposta não poderá ser alterada depois.`, confirmed ? 'Confirmar' : 'Não confirmar')) return;
+  try {
+    await api(`/guests/${encodeURIComponent(item.id)}/presence`, { method: 'POST', body: { confirmed } });
+    toast(confirmed ? 'Presença confirmada.' : 'Convidado marcado como não confirmado.');
+    await refreshGuests();
+  } catch (err) {
+    if (err.status === 401) handleError(err);
+    else {
+      toast(err.message, true);
+      await refreshGuests().catch(() => {});
+    }
+  }
+}
+
 async function openInvite(item) {
   const request = ++inviteRequestId;
   inviteLink.value = { name: item.name, url: '' };
@@ -429,7 +446,7 @@ onBeforeUnmount(() => {
         <label for="login-user">Usuário</label>
         <input id="login-user" v-model="login.username" autocomplete="username" required placeholder="Seu nome de usuário">
         <label for="login-password">Senha</label>
-        <input id="login-password" v-model="login.password" autocomplete="current-password" type="password" required placeholder="Sua senha">
+        <PasswordInput id="login-password" v-model="login.password" autocomplete="current-password" required placeholder="Sua senha" />
         <button class="button primary wide" type="submit" :disabled="saving">Entrar <span>↗</span></button>
         <a class="back-link" href="/">← Voltar para o convite</a>
       </form>
@@ -501,9 +518,9 @@ onBeforeUnmount(() => {
               <div class="field"><label for="user-username">Usuário *</label><input id="user-username" v-model="userForm.username" name="username" required :aria-invalid="!!userErrors.username" :aria-describedby="userErrors.username ? 'user-username-error' : undefined"><small v-if="userErrors.username" id="user-username-error" class="field-error">{{ userErrors.username }}</small></div>
               <div class="field"><label for="user-email">E-mail *</label><input id="user-email" v-model="userForm.email" name="email" type="email" required :aria-invalid="!!userErrors.email" :aria-describedby="userErrors.email ? 'user-email-error' : undefined"><small v-if="userErrors.email" id="user-email-error" class="field-error">{{ userErrors.email }}</small></div>
               <div class="field"><label for="user-phone">Telefone</label><input id="user-phone" v-model="userForm.phone" type="tel"></div>
-              <div class="field"><label for="user-password">{{ isUserEdit ? 'Nova senha' : 'Senha *' }}</label><input id="user-password" v-model="userForm.password" name="password" type="password" autocomplete="new-password" :required="!isUserEdit" :aria-invalid="!!userErrors.password" :aria-describedby="userErrors.password ? 'user-password-error' : undefined"><small v-if="userErrors.password" id="user-password-error" class="field-error">{{ userErrors.password }}</small><small v-else class="subtle">Mínimo de 10 caracteres{{ isUserEdit ? '; deixe em branco para manter a senha atual.' : '.' }}</small></div>
-              <div class="field"><label for="user-confirm">Confirmar senha{{ isUserEdit ? '' : ' *' }}</label><input id="user-confirm" v-model="userForm.confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" :required="!isUserEdit" :aria-invalid="!!userErrors.confirmPassword" :aria-describedby="userErrors.confirmPassword ? 'user-confirm-error' : undefined"><small v-if="userErrors.confirmPassword" id="user-confirm-error" class="field-error">{{ userErrors.confirmPassword }}</small></div>
-              <div v-if="isUserEdit" class="field"><label for="user-current">Senha atual do usuário</label><input id="user-current" v-model="userForm.currentPassword" name="currentPassword" type="password" autocomplete="current-password" :aria-invalid="!!userErrors.currentPassword" :aria-describedby="userErrors.currentPassword ? 'user-current-error' : undefined"><small v-if="userErrors.currentPassword" id="user-current-error" class="field-error">{{ userErrors.currentPassword }}</small><small v-else class="subtle">Obrigatória para alterar a senha.</small></div>
+              <div class="field"><label for="user-password">{{ isUserEdit ? 'Nova senha' : 'Senha *' }}</label><PasswordInput id="user-password" v-model="userForm.password" name="password" autocomplete="new-password" :required="!isUserEdit" :aria-invalid="!!userErrors.password" :aria-describedby="userErrors.password ? 'user-password-error' : undefined" /><small v-if="userErrors.password" id="user-password-error" class="field-error">{{ userErrors.password }}</small><small v-else class="subtle">Mínimo de 10 caracteres{{ isUserEdit ? '; deixe em branco para manter a senha atual.' : '.' }}</small></div>
+              <div class="field"><label for="user-confirm">Confirmar senha{{ isUserEdit ? '' : ' *' }}</label><PasswordInput id="user-confirm" v-model="userForm.confirmPassword" name="confirmPassword" autocomplete="new-password" :required="!isUserEdit" :aria-invalid="!!userErrors.confirmPassword" :aria-describedby="userErrors.confirmPassword ? 'user-confirm-error' : undefined" /><small v-if="userErrors.confirmPassword" id="user-confirm-error" class="field-error">{{ userErrors.confirmPassword }}</small></div>
+              <div v-if="isUserEdit" class="field"><label for="user-current">Senha atual do usuário</label><PasswordInput id="user-current" v-model="userForm.currentPassword" name="currentPassword" autocomplete="current-password" :aria-invalid="!!userErrors.currentPassword" :aria-describedby="userErrors.currentPassword ? 'user-current-error' : undefined" /><small v-if="userErrors.currentPassword" id="user-current-error" class="field-error">{{ userErrors.currentPassword }}</small><small v-else class="subtle">Obrigatória para alterar a senha.</small></div>
             </div>
             <label class="checkbox"><input v-model="userForm.is_active" type="checkbox"> Usuário ativo</label>
             <div class="form-actions"><RouterLink class="button quiet" to="/usuarios">Cancelar</RouterLink><button class="button primary" type="submit" :disabled="saving">Salvar usuário ↗</button></div>
@@ -524,7 +541,7 @@ onBeforeUnmount(() => {
           </section>
           <section class="panel"><div class="panel-head"><div><h2>Lista de convidados</h2>          <p class="subtle">Cada convidado tem um link individual de confirmação.</p></div><div class="field presence-filter"><label for="presence-filter">Filtrar presença</label><select id="presence-filter" v-model="presenceFilter"><option value="all">Todos</option><option value="confirmed">Confirmado</option><option value="declined">Não confirmado</option><option value="pending">Pendente</option></select></div></div>
                       <div v-if="guests.length && !filteredGuests.length" class="empty-state">Nenhum convidado com esse status.</div>
-                      <div v-else-if="guests.length" class="table-wrap"><table><thead><tr><th>Nome</th><th>Presença</th><th>Nome social</th><th>Relação</th><th>Telefone</th><th>Ações</th></tr></thead><tbody><tr v-for="item in filteredGuests" :key="item.id"><td><strong>{{ item.name }}</strong></td><td><span class="badge" :class="presenceStatus(item).className">{{ presenceStatus(item).label }}</span></td><td>{{ item.social_name || '—' }}</td><td>{{ item.relationship_name || '—' }}</td><td>{{ item.phone || '—' }}</td><td><div class="table-actions"><button type="button" :disabled="item.presence_responded" :title="item.presence_responded ? 'Link indisponível: o convidado já respondeu' : ''" :aria-label="`Link de ${item.name}`" @click="openInvite(item)">Link</button><button type="button" @click="openGuest(item, 'view')">Ver</button><button type="button" @click="openGuest(item, 'edit')">Editar</button><button type="button" @click="deleteGuest(item)">Excluir</button></div></td></tr></tbody></table></div>
+                      <div v-else-if="guests.length" class="table-wrap"><table><thead><tr><th>Nome</th><th>Presença</th><th>Nome social</th><th>Relação</th><th>Telefone</th><th>Ações</th></tr></thead><tbody><tr v-for="item in filteredGuests" :key="item.id"><td><strong>{{ item.name }}</strong></td><td><span class="badge" :class="presenceStatus(item).className">{{ presenceStatus(item).label }}</span></td><td>{{ item.social_name || '—' }}</td><td>{{ item.relationship_name || '—' }}</td><td>{{ item.phone || '—' }}</td><td><div class="table-actions"><template v-if="!item.presence_responded"><button type="button" class="action-confirm" @click="setPresence(item, true)">Confirmar</button><button type="button" class="action-decline" @click="setPresence(item, false)">Não confirmar</button></template><button type="button" :disabled="item.presence_responded" :title="item.presence_responded ? 'Link indisponível: o convidado já respondeu' : ''" :aria-label="`Link de ${item.name}`" @click="openInvite(item)">Link</button><button type="button" @click="openGuest(item, 'view')">Ver</button><button type="button" @click="openGuest(item, 'edit')">Editar</button><button type="button" @click="deleteGuest(item)">Excluir</button></div></td></tr></tbody></table></div>
             <p v-else class="empty-state">Nenhum convidado cadastrado ainda.</p>
           </section>
         </template>

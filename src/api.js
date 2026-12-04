@@ -413,6 +413,22 @@ router.put('/guests/:id', async (req, res) => {
   res.json(await findGuest(current.id));
 });
 
+router.post('/guests/:id/presence', async (req, res) => {
+  const current = requireFound(await findGuest(req.params.id), 'Convidado');
+  if (typeof req.body?.confirmed !== 'boolean') {
+    throw new ApiError(400, 'Informe se a presença foi confirmada ou não.');
+  }
+  const { rowCount } = await query(
+    `UPDATE guests SET confirmed_presence = $2, presence_responded = true, updated_at = now()
+     WHERE id = $1 AND deleted_at IS NULL AND presence_responded = false`,
+    [current.id, req.body.confirmed],
+  );
+  if (!rowCount) {
+    throw new ApiError(409, 'Este convidado já respondeu e a resposta não pode ser alterada.');
+  }
+  res.json(await findGuest(current.id));
+});
+
 router.delete('/guests/:id', async (req, res) => {
   const current = requireFound(await findGuest(req.params.id), 'Convidado');
   await query(`UPDATE guests SET deleted_at = now(), updated_at = now() WHERE id = $1`, [current.id]);

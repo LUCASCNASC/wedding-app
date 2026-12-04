@@ -469,6 +469,24 @@ test('resposta negativa é definitiva, idempotente e visível no painel', async 
   assert.equal((await call('POST', `${url}/decline`)).status, 404);
 });
 
+test('administrador registra a presença de convidado pendente uma única vez', async () => {
+  const created = await call('POST', '/guests', {
+    body: { name: 'Convidado Presença Admin', relationship: RELATIONSHIP_FAMILY },
+    cookie: adminCookie,
+  });
+  const id = created.body.id;
+  assert.equal((await call('POST', `/guests/${id}/presence`, { body: { confirmed: true } })).status, 401);
+  assert.equal((await call('POST', `/guests/${id}/presence`, { body: { confirmed: 'sim' }, cookie: adminCookie })).status, 400);
+  const confirmed = await call('POST', `/guests/${id}/presence`, { body: { confirmed: true }, cookie: adminCookie });
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.body.confirmed_presence, true);
+  assert.equal(confirmed.body.presence_responded, true);
+  const again = await call('POST', `/guests/${id}/presence`, { body: { confirmed: false }, cookie: adminCookie });
+  assert.equal(again.status, 409);
+  assert.equal((await call('GET', `/guests/${id}`, { cookie: adminCookie })).body.confirmed_presence, true);
+  await call('DELETE', `/guests/${id}`, { cookie: adminCookie });
+});
+
 test('respostas simultâneas opostas registram apenas uma decisão', async () => {
   const created = await call('POST', '/guests', {
     body: { name: 'Convidado Concorrente', relationship: RELATIONSHIP_FAMILY },

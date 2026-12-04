@@ -25,6 +25,10 @@ input, select {
   color: #26342a; padding: 13px 14px; outline: none;
 }
 input:focus, select:focus { border-color: #78977f; box-shadow: 0 0 0 3px #78977f22; }
+.password-input { position: relative; }
+.password-input input { padding-right: 96px; }
+.password-toggle { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); border: 0; background: none; padding: 8px 10px; border-radius: 6px; color: #78549a; font-size: .85rem; font-weight: 650; cursor: pointer; }
+.password-toggle:hover { background: #f4edf9; }
 input::placeholder { color: #a7afa6; }
 input:disabled, select:disabled { background: #f3f5f0; color: #788177; }
 label { font-size: .79rem; font-weight: 650; color: #3b473c; }
@@ -274,6 +278,8 @@ td strong { color: #425245; font-weight: 650; }
 .table-actions a, .table-actions button { color: #78549a; font-size: 1rem; }
 .table-actions button:last-child { color: #a45164; }
 .table-actions button:disabled { color: #b5adba; cursor: not-allowed; text-decoration: line-through; }
+.table-actions button.action-confirm { color: #2f7d57; font-weight: 700; }
+.table-actions button.action-decline { color: #a63d3d; font-weight: 700; }
 .empty-state, .pagination { color: #796782; font-size: 1rem; }
 .pagination a { color: #78549a; }
 .admin-shell .field .subtle { font-size: .9375rem; }
