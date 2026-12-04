@@ -47,7 +47,7 @@ onMounted(async () => {
 <template>
   <div class="invitation">
     <header class="invite-header">
-      <a class="wordmark" href="/" aria-label="Página inicial">entre<span>laços</span><i>.</i></a>
+      <span class="wordmark">entre<span>laços</span><i>.</i></span>
       <span class="header-note">UM DIA PARA CELEBRAR O AMOR</span>
     </header>
 
@@ -55,12 +55,8 @@ onMounted(async () => {
       <section class="invite-hero">
         <div class="hero-ornament" aria-hidden="true">✳</div>
         <p class="eyebrow light">UM CONVITE ESPECIAL PARA VOCÊ</p>
-        <h1>O amor merece<br><em>ser celebrado.</em></h1>
-        <p class="hero-copy">Estamos preparando um dia inesquecível e a sua presença vai torná-lo ainda mais especial.</p>
-        <div class="hero-bottom">
-          <span class="hero-line"></span>
-          <span>COM CARINHO, PARA VOCÊ</span>
-        </div>
+        <h1>Gabrielle<br><em>&amp; Lucas</em></h1>
+        <p class="hero-copy">Vamos nos casar e queremos você ao nosso lado neste dia tão especial. Sua presença vai torná-lo ainda mais inesquecível.</p>
         <div class="hero-flower" aria-hidden="true">✺</div>
       </section>
 
@@ -77,10 +73,9 @@ onMounted(async () => {
           <div v-if="guest" class="search-results" aria-live="polite">
             <p class="result-label">SEU CONVITE</p>
             <div class="invite-guest">
-              <span class="guest-avatar" aria-hidden="true">✦</span>
-              <strong>{{ guest.name }}</strong>
+              <strong class="invite-guest-name">{{ guest.name }}</strong>
               <span v-if="guest.presence_responded" class="badge" :class="guest.confirmed_presence ? 'confirmed' : 'declined'">{{ guest.confirmed_presence ? '✓ Confirmado' : 'Não confirmado' }}</span>
-              <button v-else class="button outline small" type="button" @click="selected = guest">Confirmar presença</button>
+              <button v-else class="button primary invite-confirm-button" type="button" @click="selected = guest">Confirmar presença</button>
             </div>
           </div>
           <p class="invite-footer">FEITO COM AMOR <span>♥</span> PARA UM DIA INESQUECÍVEL</p>
@@ -92,12 +87,12 @@ onMounted(async () => {
         <div class="section-mark">✦</div>
         <p class="eyebrow">QUASE LÁ</p>
         <h2 id="confirm-title">Vamos celebrar?</h2>
-        <p>Qual é a resposta de <strong>{{ selected.name }}</strong> ao convite?</p>
+        <p class="invite-modal-question">Qual é a resposta de <strong>{{ selected.name }}</strong> ao convite?</p>
         <p v-if="error" class="alert error" role="alert">{{ error }}</p>
-        <div class="modal-actions invite-response-actions">
-          <button class="button quiet" type="button" :disabled="loading" @click="selected = null">Cancelar</button>
-          <button class="button danger" type="button" :disabled="loading" @click="respondToInvite(false)">Não confirmar</button>
+        <div class="invite-response-actions">
           <button class="button primary" type="button" :disabled="loading" @click="respondToInvite(true)">Sim, confirmar</button>
+          <button class="button danger" type="button" :disabled="loading" @click="respondToInvite(false)">Não confirmar</button>
+          <button class="button quiet" type="button" :disabled="loading" @click="selected = null">Cancelar</button>
         </div>
     </ModalDialog>
   </div>

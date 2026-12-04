@@ -330,6 +330,9 @@ router.get('/guests/:id', async (req, res) => {
 
 router.get('/guests/:id/invite', async (req, res) => {
   const guest = requireFound(await findGuest(req.params.id), 'Convidado');
+  if (guest.presence_responded) {
+    return res.status(409).json({ error: 'Este convidado já respondeu. O link não está mais disponível.' });
+  }
   const ref = createGuestRef(guest.id, getSessionSecret());
   res.setHeader('Cache-Control', 'no-store');
   res.json({ path: `/convite/${encodeURIComponent(ref)}` });

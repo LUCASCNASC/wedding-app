@@ -22,6 +22,13 @@ const dashboard = ref({ users: 0, guests: 0, confirmed: 0, declined: 0, pending:
 const users = ref({ items: [], page: 1, totalPages: 1 });
 const relationships = ref([]);
 const guests = ref([]);
+const presenceFilter = ref('all');
+const filteredGuests = computed(() => guests.value.filter((guest) => {
+  if (presenceFilter.value === 'all') return true;
+  if (presenceFilter.value === 'pending') return !guest.presence_responded;
+  if (presenceFilter.value === 'confirmed') return guest.presence_responded && guest.confirmed_presence;
+  return guest.presence_responded && !guest.confirmed_presence;
+}));
 const userForm = ref({});
 const userErrors = ref({});
 const guestRows = ref([]);
@@ -286,7 +293,7 @@ async function saveBatch() {
     if (err.status === 401) handleError(err);
     else {
       for (const item of err.data?.errors || []) guestErrors.value[item.index] = item.fields;
-      formAlert.value = err.message;
+      if (!Object.keys(guestErrors.value).length) formAlert.value = err.message;
     }
   } finally {
     saving.value = false;
@@ -405,7 +412,7 @@ onBeforeUnmount(() => {
   <div v-if="booting" class="boot-screen">Carregando...</div>
   <main v-else-if="!user" class="login-page">
     <div class="login-art">
-      <a class="wordmark light-logo" href="/">entre<span>laços</span><i>.</i></a>
+      <span class="wordmark light-logo">entre<span>laços</span><i>.</i></span>
       <div>
         <p class="eyebrow light">UM LUGAR PARA ORGANIZAR O AMOR</p>
         <h1>Cada detalhe<br><em>importa.</em></h1>
@@ -432,7 +439,7 @@ onBeforeUnmount(() => {
     <div v-if="drawerOpen" class="drawer-backdrop" @click="drawerOpen = false"></div>
     <aside id="admin-menu" class="sidebar" :class="{ open: drawerOpen }" :inert="!drawerOpen">
       <div class="sidebar-top">
-        <a class="wordmark" href="/">entre<span>laços</span><i>.</i></a>
+        <span class="wordmark">entre<span>laços</span><i>.</i></span>
         <button ref="closeMenuButton" class="close-menu" type="button" aria-label="Fechar menu" @click="drawerOpen = false">×</button>
       </div>
       <p class="sidebar-caption">PAINEL DO CASAMENTO</p>
@@ -442,11 +449,6 @@ onBeforeUnmount(() => {
         <RouterLink to="/convidados" @click="drawerOpen = false"><span>♧</span> Convidados <span class="nav-arrow">↗</span></RouterLink>
         <RouterLink to="/usuarios" @click="drawerOpen = false"><span>◉</span> Usuários <span class="nav-arrow">↗</span></RouterLink>
       </nav>
-      <div class="sidebar-note">
-        <span class="note-spark">✳</span>
-        <p>Os melhores momentos são feitos de pessoas.</p>
-        <small>CELEBRE CADA UMA DELAS</small>
-      </div>
       <div class="sidebar-account"><span class="avatar">{{ user.nome.charAt(0).toUpperCase() }}</span><div><strong>{{ user.nome }}</strong><small>Administrador</small></div></div>
       <button class="button quiet mobile-logout" type="button" @click="logout">Sair do painel ↗</button>
     </aside>
@@ -463,7 +465,7 @@ onBeforeUnmount(() => {
         <div v-else-if="pageError" class="alert error" role="alert">{{ pageError }}</div>
         <template v-else-if="route.name === 'dashboard'">
           <div class="page-heading">
-            <div><p class="eyebrow">SEU DIA, EM CADA DETALHE</p><h1>Olá, {{ user.nome }}<em>.</em></h1><p class="subtle">Tudo o que importa para celebrar, em um só lugar.</p></div>
+            <div><h1>Olá, {{ user.nome }}<em>.</em></h1><p class="subtle">Tudo o que importa para celebrar, em um só lugar.</p></div>
             <span class="heading-mark" aria-hidden="true">✳</span>
           </div>
           <div class="stat-grid">
@@ -471,7 +473,6 @@ onBeforeUnmount(() => {
             <RouterLink class="stat-card" to="/convidados"><span class="stat-icon sage">✓</span><span class="stat-label">PRESENÇAS CONFIRMADAS</span><strong>{{ dashboard.confirmed }}</strong><small>prontas para celebrar <span>↗</span></small></RouterLink>
             <RouterLink class="stat-card" to="/convidados"><span class="stat-icon">×</span><span class="stat-label">NÃO CONFIRMADOS</span><strong>{{ dashboard.declined }}</strong><small>respostas negativas <span>↗</span></small></RouterLink>
             <RouterLink class="stat-card" to="/convidados"><span class="stat-icon">…</span><span class="stat-label">PENDENTES</span><strong>{{ dashboard.pending }}</strong><small>aguardando resposta <span>↗</span></small></RouterLink>
-            <RouterLink class="stat-card" to="/usuarios"><span class="stat-icon peach">◉</span><span class="stat-label">USUÁRIOS</span><strong>{{ dashboard.users }}</strong><small>pessoas na organização <span>↗</span></small></RouterLink>
           </div>
           <section class="share-card">
             <div class="share-icon">↗</div><div class="share-copy"><p class="eyebrow">COMPARTILHE ESSE MOMENTO</p><h2>Um convite para cada pessoa.</h2><p class="subtle">Na lista de convidados, abra o link individual e envie-o à pessoa correspondente.</p>
@@ -483,7 +484,7 @@ onBeforeUnmount(() => {
 
         <template v-else-if="route.name === 'users'">
           <div class="page-heading compact"><div><p class="eyebrow">QUEM CUIDA DOS DETALHES</p><h1>Usuários<em>.</em></h1><p class="subtle">Gerencie quem tem acesso ao painel.</p></div><RouterLink class="button primary" to="/usuarios/novo">+ Novo usuário</RouterLink></div>
-          <section class="panel"><div class="panel-head"><div><h2>Equipe de organização</h2><p class="subtle">Pessoas com acesso ao painel.</p></div><span class="count-pill">{{ users.total }} no total</span></div>
+          <section class="panel">
             <div v-if="users.items.length" class="table-wrap"><table><thead><tr><th>Nome</th><th>Usuário</th><th>E-mail</th><th>Status</th><th>Ações</th></tr></thead><tbody><tr v-for="item in users.items" :key="item.id"><td><strong>{{ item.nome }}</strong></td><td>{{ item.username }}</td><td>{{ item.email }}</td><td><span class="badge" :class="item.is_active ? 'confirmed' : 'pending'">{{ item.is_active ? 'Ativo' : 'Inativo' }}</span></td><td><div class="table-actions"><RouterLink :to="`/usuarios/${item.id}/editar`">Editar</RouterLink><button type="button" @click="deleteUser(item)">Excluir</button></div></td></tr></tbody></table></div>
             <p v-else class="empty-state">Nenhum usuário cadastrado.</p>
             <div v-if="users.totalPages > 1" class="pagination"><RouterLink v-if="users.page > 1" :to="{ path: '/usuarios', query: { page: users.page - 1 } }">← Anterior</RouterLink><span>Página {{ users.page }} de {{ users.totalPages }}</span><RouterLink v-if="users.page < users.totalPages" :to="{ path: '/usuarios', query: { page: users.page + 1 } }">Próxima →</RouterLink></div>
@@ -521,8 +522,9 @@ onBeforeUnmount(() => {
             </div>
             <div class="batch-actions"><button class="button primary" type="button" :disabled="saving" @click="saveBatch">Adicionar convidado ↗</button></div>
           </section>
-          <section class="panel"><div class="panel-head"><div><h2>Lista de convidados</h2><p class="subtle">Cada convidado tem um link individual de confirmação.</p></div></div>
-            <div v-if="guests.length" class="table-wrap"><table><thead><tr><th>Nome</th><th>Nome social</th><th>Relação</th><th>Telefone</th><th>Presença</th><th>Ações</th></tr></thead><tbody><tr v-for="item in guests" :key="item.id"><td><strong>{{ item.name }}</strong></td><td>{{ item.social_name || '—' }}</td><td>{{ item.relationship_name || '—' }}</td><td>{{ item.phone || '—' }}</td><td><span class="badge" :class="presenceStatus(item).className">{{ presenceStatus(item).label }}</span></td><td><div class="table-actions"><button type="button" :aria-label="`Link de ${item.name}`" @click="openInvite(item)">Link</button><button type="button" @click="openGuest(item, 'view')">Ver</button><button type="button" @click="openGuest(item, 'edit')">Editar</button><button type="button" @click="deleteGuest(item)">Excluir</button></div></td></tr></tbody></table></div>
+          <section class="panel"><div class="panel-head"><div><h2>Lista de convidados</h2>          <p class="subtle">Cada convidado tem um link individual de confirmação.</p></div><div class="field presence-filter"><label for="presence-filter">Filtrar presença</label><select id="presence-filter" v-model="presenceFilter"><option value="all">Todos</option><option value="confirmed">Confirmado</option><option value="declined">Não confirmado</option><option value="pending">Pendente</option></select></div></div>
+                      <div v-if="guests.length && !filteredGuests.length" class="empty-state">Nenhum convidado com esse status.</div>
+                      <div v-else-if="guests.length" class="table-wrap"><table><thead><tr><th>Nome</th><th>Presença</th><th>Nome social</th><th>Relação</th><th>Telefone</th><th>Ações</th></tr></thead><tbody><tr v-for="item in filteredGuests" :key="item.id"><td><strong>{{ item.name }}</strong></td><td><span class="badge" :class="presenceStatus(item).className">{{ presenceStatus(item).label }}</span></td><td>{{ item.social_name || '—' }}</td><td>{{ item.relationship_name || '—' }}</td><td>{{ item.phone || '—' }}</td><td><div class="table-actions"><button type="button" :disabled="item.presence_responded" :title="item.presence_responded ? 'Link indisponível: o convidado já respondeu' : ''" :aria-label="`Link de ${item.name}`" @click="openInvite(item)">Link</button><button type="button" @click="openGuest(item, 'view')">Ver</button><button type="button" @click="openGuest(item, 'edit')">Editar</button><button type="button" @click="deleteGuest(item)">Excluir</button></div></td></tr></tbody></table></div>
             <p v-else class="empty-state">Nenhum convidado cadastrado ainda.</p>
           </section>
         </template>

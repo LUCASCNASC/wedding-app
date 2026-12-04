@@ -403,6 +403,10 @@ test('convites individuais impedem busca pública e identificam apenas o convida
   assert.equal(persisted.body.presence_responded, true);
   const unchanged = await call('GET', `/guests/${other.body.id}`, { cookie: adminCookie });
   assert.equal(unchanged.body.confirmed_presence, false);
+  const unavailable = await call('GET', `/guests/${created.body.id}/invite`, { cookie: adminCookie });
+  assert.equal(unavailable.status, 409);
+  assert.equal(unavailable.body.url, undefined);
+  assert.equal((await call('GET', `/guests/${other.body.id}/invite`, { cookie: adminCookie })).status, 200);
 
   const deleted = await call('DELETE', `/guests/${created.body.id}`, { cookie: adminCookie });
   assert.equal(deleted.status, 204);
